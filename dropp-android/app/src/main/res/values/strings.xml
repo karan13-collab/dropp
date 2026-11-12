@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">dropp</string>
+    <string name="accessibility_service_description">Allows Dropp on your Windows PC to send taps, swipes, and Back/Home/Recents navigation while streaming an Android app.</string>
 </resources>

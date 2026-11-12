@@ -475,6 +475,14 @@ namespace dropp.Windows.Services
                 {
                     WebcamService.Instance.HandleIncomingCameraInfoResponse(json);
                 }
+                else if (type == "APPS_LIST_RES")
+                {
+                    AppStreamService.Instance.HandleAppsListResponse(json);
+                }
+                else if (type == "APP_STREAM_STATUS")
+                {
+                    AppStreamService.Instance.HandleStreamStatus(json);
+                }
                 else if (type == "STREAM_REQ")
                 {
                     string fileId = (json["id"] ?? json["Id"])?.ToString() ?? "";

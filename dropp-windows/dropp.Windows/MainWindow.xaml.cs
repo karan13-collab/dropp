@@ -37,6 +37,9 @@ namespace dropp.Windows
         private readonly ObservableCollection<GalleryItem> _galleryItems = new();
         private string _selectedGalleryBucket = "CAMERA";
 
+        private readonly ObservableCollection<AndroidAppInfo> _displayedApps = new();
+        private List<AndroidAppInfo> _allApps = new();
+
         private SoftwareBitmapSource? _webcamSource;
         private bool _isUpdatingWebcamPreview = false;
 
@@ -130,6 +133,10 @@ namespace dropp.Windows
             WebcamService.Instance.StatusChanged += OnWebcamStatusChanged;
             WebcamService.Instance.FpsUpdated += OnWebcamFpsUpdated;
 
+            // Setup Android Apps (Single App Streaming)
+            AppsGridView.ItemsSource = _displayedApps;
+            AppStreamService.Instance.AppsCatalogUpdated += OnAppsCatalogUpdated;
+
             if (Content is FrameworkElement fe)
             {
                 fe.Loaded += MainWindow_Loaded;
@@ -140,6 +147,7 @@ namespace dropp.Windows
         {
             await CheckAndPromptFirstRunSetupAsync();
             _ = WebcamService.Instance.RequestLensesAsync();
+            _ = AppStreamService.Instance.RequestAppsListAsync();
         }
 
         private async Task CheckAndPromptFirstRunSetupAsync()
@@ -1120,6 +1128,80 @@ namespace dropp.Windows
             catch (Exception ex)
             {
                 AppLogger.Log("MainWindow", $"Failed to open Windows Camera App: {ex.Message}");
+            }
+        }
+        #endregion
+
+        #region Android Apps (Single App Streaming)
+        private void OnAppsCatalogUpdated(List<AndroidAppInfo> apps)
+        {
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                foreach (var app in apps)
+                {
+                    if (app.IconSource == null && !string.IsNullOrEmpty(app.IconBase64))
+                    {
+                        try
+                        {
+                            byte[] bytes = Convert.FromBase64String(app.IconBase64);
+                            using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+                            await ms.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(bytes));
+                            ms.Seek(0);
+                            var bmp = new BitmapImage();
+                            await bmp.SetSourceAsync(ms);
+                            app.IconSource = bmp;
+                        }
+                        catch { }
+                    }
+                }
+
+                _allApps = apps;
+                FilterAndDisplayApps();
+                AppsStatusText.Text = $"{apps.Count} phone apps ready — click any icon to stream in a floating frame";
+            });
+        }
+
+        private void FilterAndDisplayApps()
+        {
+            string query = AppSearchBox?.Text?.Trim() ?? "";
+            _displayedApps.Clear();
+            foreach (var app in _allApps)
+            {
+                if (string.IsNullOrEmpty(query) ||
+                    app.AppName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    app.PackageName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    _displayedApps.Add(app);
+                }
+            }
+        }
+
+        private void AppSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            FilterAndDisplayApps();
+        }
+
+        private async void RefreshAppsButton_Click(object sender, RoutedEventArgs e)
+        {
+            AppsStatusText.Text = "Refreshing Android apps from phone...";
+            await AppStreamService.Instance.RequestAppsListAsync();
+        }
+
+        private async void MirrorScreenButton_Click(object sender, RoutedEventArgs e)
+        {
+            AppsStatusText.Text = "Opening complete phone screen in floating frame...";
+            var screenInfo = new AndroidAppInfo { PackageName = "", AppName = "Phone Screen" };
+            UI.AppStreamWindow.OpenOrFocus(DispatcherQueue, screenInfo);
+            await AppStreamService.Instance.StartFullScreenMirrorAsync();
+        }
+
+        private async void AppsGridView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            if (e.ClickedItem is AndroidAppInfo app)
+            {
+                AppsStatusText.Text = $"Opening {app.AppName} in floating frame...";
+                UI.AppStreamWindow.OpenOrFocus(DispatcherQueue, app);
+                await AppStreamService.Instance.StartAppStreamAsync(app);
             }
         }
         #endregion

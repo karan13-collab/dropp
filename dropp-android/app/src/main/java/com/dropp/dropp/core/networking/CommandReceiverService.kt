@@ -263,6 +263,57 @@ object CommandReceiverService {
                     com.dropp.dropp.services.CameraStreamManager.handleCameraControlRequest(context, json)
                 }
 
+                "APPS_LIST_REQ" -> {
+                    com.dropp.dropp.services.AppCatalogManager.handleAppsListRequest(context)
+                }
+
+                "APP_STREAM_START_REQ" -> {
+                    val pkg = json.optString("packageName").ifEmpty { json.optString("PackageName") }
+                    val appName = json.optString("appName").ifEmpty { json.optString("AppName") }
+                    val captureMode = json.optString("captureMode").ifEmpty { json.optString("CaptureMode", "FULL_SCREEN") }
+                    val maxLongSide = json.optInt("maxLongSide", 1080)
+                    val fps = json.optInt("fps", 60)
+                    Log.i("dropp", "Received APP_STREAM_START_REQ: pkg=$pkg, appName=$appName, mode=$captureMode, fps=$fps")
+                    com.dropp.dropp.services.AppStreamService.handleStartRequest(context, pkg, appName, captureMode, maxLongSide, fps)
+                }
+
+                "APP_STREAM_STOP_REQ" -> {
+                    Log.i("dropp", "Received APP_STREAM_STOP_REQ")
+                    com.dropp.dropp.services.AppStreamService.stop(context)
+                }
+
+                "APP_ACCESSIBILITY_OPEN_REQ" -> {
+                    com.dropp.dropp.services.DroppAccessibilityService.openAccessibilitySettings(context)
+                }
+
+                "APP_INPUT_EVENT" -> {
+                    val svc = com.dropp.dropp.services.DroppAccessibilityService.instance
+                    if (svc != null) {
+                        val action = (json.optString("action").ifEmpty { json.optString("Action") }).uppercase()
+                        when (action) {
+                            "TAP" -> {
+                                val x = json.optDouble("x", 0.5).toFloat()
+                                val y = json.optDouble("y", 0.5).toFloat()
+                                svc.dispatchTap(x, y)
+                            }
+                            "SWIPE" -> {
+                                val x1 = json.optDouble("x1", 0.5).toFloat()
+                                val y1 = json.optDouble("y1", 0.5).toFloat()
+                                val x2 = json.optDouble("x2", 0.5).toFloat()
+                                val y2 = json.optDouble("y2", 0.5).toFloat()
+                                val dur = json.optLong("durationMs", 240L)
+                                svc.dispatchSwipe(x1, y1, x2, y2, dur)
+                            }
+                            "NAV" -> {
+                                val nav = json.optString("navAction").ifEmpty { json.optString("NavAction") }
+                                svc.performNavAction(nav)
+                            }
+                        }
+                    } else {
+                        Log.d("dropp", "APP_INPUT_EVENT ignored: DroppAccessibilityService is not enabled.")
+                    }
+                }
+
                 "STREAM_REQ" -> {
                     val fileId = json.optString("id").ifEmpty { json.optString("Id") }
                     val isPreview = if (json.has("isPreview")) json.optBoolean("isPreview") else json.optBoolean("IsPreview", false)

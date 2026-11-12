@@ -31,9 +31,18 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".DroppApplication"
@@ -76,6 +85,28 @@
             android:name=".services.MediaAudioService"
             android:foregroundServiceType="mediaProjection"
             android:exported="false" />
+        <service
+            android:name=".services.AppStreamService"
+            android:foregroundServiceType="mediaProjection"
+            android:exported="false" />
+        <activity
+            android:name=".ui.AppStreamPermissionActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:exported="false" />
+        <service
+            android:name=".services.DroppAccessibilityService"
+            android:label="dropp Touch &amp; App Control"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
         <service
             android:name=".services.DroppVoipConnectionService"
             android:label="Dropp PC Call Audio Bridge"

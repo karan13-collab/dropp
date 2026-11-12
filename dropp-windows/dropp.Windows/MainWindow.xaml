@@ -432,6 +432,78 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Android Apps (Single App Streaming) Card -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="24"
+                        Margin="0,8,0,0">
+                    <StackPanel Spacing="14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE8EA;" FontSize="20" Foreground="{ThemeResource AccentAAFillColorDefaultBrush}"/>
+                                <TextBlock Text="Android Apps" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <Button x:Name="MirrorScreenButton" Grid.Column="1" Click="MirrorScreenButton_Click" VerticalAlignment="Center" ToolTipService.ToolTip="Stream complete phone screen">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE7F4;" FontSize="13"/>
+                                    <TextBlock Text="Mirror Screen" FontSize="12"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox x:Name="AppSearchBox"
+                                     PlaceholderText="Search phone apps (WhatsApp, Spotify, Instagram...)"
+                                     TextChanged="AppSearchBox_TextChanged"/>
+
+                            <Button x:Name="RefreshAppsButton" Grid.Column="1" Click="RefreshAppsButton_Click" ToolTipService.ToolTip="Refresh Android Apps">
+                                <FontIcon Glyph="&#xE72C;" FontSize="14"/>
+                            </Button>
+                        </Grid>
+
+                        <GridView x:Name="AppsGridView"
+                                  MaxHeight="280"
+                                  IsItemClickEnabled="True"
+                                  SelectionMode="None"
+                                  ItemClick="AppsGridView_ItemClick">
+                            <GridView.ItemTemplate>
+                                <DataTemplate x:DataType="services:AndroidAppInfo">
+                                    <StackPanel Width="88" Padding="8" Spacing="6" HorizontalAlignment="Center">
+                                        <Border Width="48" Height="48" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}" HorizontalAlignment="Center">
+                                            <Image Source="{x:Bind IconSource}" Width="40" Height="40" Stretch="Uniform"/>
+                                        </Border>
+                                        <TextBlock Text="{x:Bind AppName}"
+                                                   FontSize="11"
+                                                   TextAlignment="Center"
+                                                   MaxLines="2"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GridView.ItemTemplate>
+                        </GridView>
+
+                        <TextBlock x:Name="AppsStatusText"
+                                   Text="Click any Android app icon to open it in a floating Windows frame"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- High-Res Phone Webcam (Virtual Camera) Card -->
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
