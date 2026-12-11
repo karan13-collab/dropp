@@ -95,6 +95,15 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:exported="false" />
+        <activity
+            android:name=".ui.DesktopLauncherActivity"
+            android:label="Dropp Mobile Desktop"
+            android:theme="@style/Theme.Dropp"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.dropp.dropp.desktop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation" />
         <service
             android:name=".services.DroppAccessibilityService"
             android:label="dropp Touch &amp; App Control"

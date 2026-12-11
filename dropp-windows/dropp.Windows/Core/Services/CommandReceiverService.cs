@@ -28,6 +28,7 @@ namespace dropp.Windows.Services
     {
         public const int CommandPort = 8767;
         public static event EventHandler<CallEventArgs>? CallEventReceived;
+        public static event Action<string>? TargetAndroidIpChanged;
         private static CallEventArgs? _lastCallArgs;
         private TcpListener? _listener;
 
@@ -95,6 +96,7 @@ namespace dropp.Windows.Services
             if (changed)
             {
                 AppLogger.Log("CommandReceiver", $"Target Android IP set to {_targetAndroidIp}");
+                TargetAndroidIpChanged?.Invoke(_targetAndroidIp);
             }
             try
             {
@@ -348,6 +350,7 @@ namespace dropp.Windows.Services
 
                     AppNotificationManager.Default.Show(notification);
                     AppLogger.Log("CommandReceiver", $"Rendered native toast for: {appName} - {title}");
+                    MobileDesktopService.Instance.AddOrUpdateNotification(notificationKey, packageName, appName, title, text, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 }
                 else if (type == "NOTIFICATION_DISMISS" || type == "DISMISS")
                 {
@@ -358,6 +361,7 @@ namespace dropp.Windows.Services
                         string safeTag = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(notificationKey))).Substring(0, 32);
                         await AppNotificationManager.Default.RemoveByTagAsync(safeTag);
                         AppLogger.Log("CommandReceiver", $"Dismissed toast for key: {notificationKey} (tag: {safeTag})");
+                        MobileDesktopService.Instance.RemoveNotificationLocal(notificationKey);
                     }
                 }
                 else if (type == "CALL_EVENT")
@@ -478,6 +482,18 @@ namespace dropp.Windows.Services
                 else if (type == "APPS_LIST_RES")
                 {
                     AppStreamService.Instance.HandleAppsListResponse(json);
+                }
+                else if (type == "GET_APPS_RES")
+                {
+                    MobileDesktopService.Instance.HandleGetAppsResponse(json);
+                }
+                else if (type == "DESKTOP_STATUS_RES")
+                {
+                    MobileDesktopService.Instance.HandleDesktopStatusResponse(json);
+                }
+                else if (type == "NOTIFICATIONS_LIST_RES")
+                {
+                    MobileDesktopService.Instance.HandleNotificationsListResponse(json);
                 }
                 else if (type == "APP_STREAM_STATUS")
                 {

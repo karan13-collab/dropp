@@ -267,6 +267,21 @@ object CommandReceiverService {
                     com.dropp.dropp.services.AppCatalogManager.handleAppsListRequest(context)
                 }
 
+                "GET_APPS_REQ" -> {
+                    val requestId = json.optString("requestId").ifEmpty { json.optString("RequestId") }
+                    val forceRefresh = json.optBoolean("forceRefresh", false)
+                    com.dropp.dropp.services.AppCatalogManager.handleGetAppsRequest(context, requestId, forceRefresh)
+                }
+
+                "DESKTOP_STATUS_REQ" -> {
+                    val requestId = json.optString("requestId").ifEmpty { json.optString("RequestId") }
+                    com.dropp.dropp.services.AppCatalogManager.handleDesktopStatusRequest(context, requestId)
+                }
+
+                "GET_NOTIFICATIONS_REQ" -> {
+                    NotificationSyncService.sendActiveNotificationsList(context)
+                }
+
                 "APP_STREAM_START_REQ" -> {
                     val pkg = json.optString("packageName").ifEmpty { json.optString("PackageName") }
                     val appName = json.optString("appName").ifEmpty { json.optString("AppName") }

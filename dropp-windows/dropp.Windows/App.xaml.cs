@@ -65,6 +65,7 @@ namespace dropp.Windows
         public App()
         {
             this.InitializeComponent();
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => MobileDesktopService.Instance.StopAllSessions();
             this.UnhandledException += (s, e) =>
             {
                 AppLogger.Log("App", $"UnhandledException: {e.Message} - {e.Exception}");

@@ -63,10 +63,12 @@ namespace dropp.Windows
 
             QuitAppCommand = new StandardCommand(() =>
             {
+                MobileDesktopService.Instance.StopAllSessions();
                 Environment.Exit(0);
             });
 
             this.InitializeComponent();
+            this.Closed += (_, _) => MobileDesktopService.Instance.StopAllSessions();
             ShowPairingQrCode();
 
             IntPtr hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -187,6 +189,23 @@ namespace dropp.Windows
             }
         }
 
+
+        private void EcosystemHubTabButton_Click(object sender, RoutedEventArgs e)
+        {
+            EcosystemHubSection.Visibility = Visibility.Visible;
+            MobileDesktopSection.Visibility = Visibility.Collapsed;
+            EcosystemHubTabButton.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            MobileDesktopTabButton.Style = null;
+        }
+
+        private void MobileDesktopTabButton_Click(object sender, RoutedEventArgs e)
+        {
+            EcosystemHubSection.Visibility = Visibility.Collapsed;
+            MobileDesktopSection.Visibility = Visibility.Visible;
+            MobileDesktopTabButton.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            EcosystemHubTabButton.Style = null;
+            MobileDesktopSection.OnTabActivated();
+        }
 
         private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
         {

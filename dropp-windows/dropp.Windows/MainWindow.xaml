@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:dropp.Windows"
     xmlns:services="using:dropp.Windows.Services"
+    xmlns:ui="using:dropp.Windows.UI"
     xmlns:tb="using:H.NotifyIcon"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -36,6 +37,42 @@
                         <TextBlock Text="Ecosystem" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
                     </Border>
                 </StackPanel>
+
+                <!-- Top Navigation Switcher -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="6"
+                        HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="EcosystemHubTabButton"
+                                Click="EcosystemHubTabButton_Click"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Padding="18,8"
+                                CornerRadius="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE80F;" FontSize="14"/>
+                                <TextBlock Text="Ecosystem Hub" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="MobileDesktopTabButton"
+                                Click="MobileDesktopTabButton_Click"
+                                Padding="18,8"
+                                CornerRadius="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE7F4;" FontSize="14"/>
+                                <TextBlock Text="Mobile Desktop" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Mobile Desktop Hub View -->
+                <ui:MobileDesktopView x:Name="MobileDesktopSection" Visibility="Collapsed"/>
+
+                <!-- Ecosystem Hub Cards -->
+                <StackPanel x:Name="EcosystemHubSection" Spacing="24">
 
                 <!-- Remote Android Library & File Explorer Card -->
                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -659,6 +696,8 @@
                         <Button Content="Test Send File to Android" Click="TestSendFile_Click" HorizontalAlignment="Center" Padding="16,8"/>
                     </StackPanel>
                 </Border>
+
+                </StackPanel>
 
             </StackPanel>
         </ScrollViewer>

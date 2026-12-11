@@ -226,6 +226,65 @@ class NotificationSyncService : NotificationListenerService() {
             }
         }
 
+        fun sendActiveNotificationsList(context: Context) {
+            try {
+                val pm = context.packageManager
+                val list = try {
+                    instance?.activeNotifications?.toList()
+                } catch (_: Exception) {
+                    null
+                } ?: cachedNotifications.values.toList()
+
+                val items = JSONArray()
+                list.sortedByDescending { it.postTime }
+                    .filter { sbn ->
+                        val pkg = sbn.packageName ?: ""
+                        val notif = sbn.notification
+                        val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+                        !sbn.isOngoing &&
+                            !isGroupSummary &&
+                            pkg.isNotEmpty() &&
+                            pkg != context.packageName &&
+                            pkg != "android" &&
+                            pkg != "com.android.systemui"
+                    }
+                    .take(30)
+                    .forEach { sbn ->
+                        val extras = sbn.notification.extras
+                        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+                        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+                        if (title.isEmpty() && text.isEmpty()) return@forEach
+
+                        val appName = try {
+                            val ai = pm.getApplicationInfo(sbn.packageName, 0)
+                            pm.getApplicationLabel(ai).toString()
+                        } catch (_: Exception) {
+                            sbn.packageName
+                        }
+
+                        items.put(JSONObject().apply {
+                            put("notificationKey", sbn.key)
+                            put("packageName", sbn.packageName)
+                            put("appName", appName)
+                            put("title", title.ifEmpty { appName })
+                            put("text", text)
+                            put("timestamp", sbn.postTime)
+                        })
+                    }
+
+                val payload = JSONObject().apply {
+                    put("type", "NOTIFICATIONS_LIST_RES")
+                    put("Type", "NOTIFICATIONS_LIST_RES")
+                    put("notifications", items)
+                }
+                CommandTransferManager.sendCommand(context, payload.toString())
+                Log.i("dropp", "Sent NOTIFICATIONS_LIST_RES with ${items.length()} active notification(s).")
+            } catch (e: Exception) {
+                Log.e("dropp", "Failed to send NOTIFICATIONS_LIST_RES: ${e.message}", e)
+            }
+        }
+
         fun executeReplyLegacy(context: Context, actionId: String, text: String): Boolean {
             val action = activeActions[actionId] ?: return false
             val remoteInputs = action.remoteInputs ?: return false
