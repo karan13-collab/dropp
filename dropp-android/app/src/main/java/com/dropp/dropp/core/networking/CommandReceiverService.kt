@@ -282,6 +282,10 @@ object CommandReceiverService {
                     NotificationSyncService.sendActiveNotificationsList(context)
                 }
 
+                "DEVICE_AUDIO_CMD" -> {
+                    handleDeviceAudioCommand(context, json)
+                }
+
                 "APP_STREAM_START_REQ" -> {
                     val pkg = json.optString("packageName").ifEmpty { json.optString("PackageName") }
                     val appName = json.optString("appName").ifEmpty { json.optString("AppName") }
@@ -358,6 +362,72 @@ object CommandReceiverService {
             }
         } catch (e: Exception) {
             Log.e("dropp", "Error processing command JSON: ${e.message}", e)
+        }
+    }
+
+    private fun handleDeviceAudioCommand(context: Context, json: JSONObject) {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val action = (json.optString("action").ifEmpty { json.optString("Action") }).uppercase()
+
+            when (action) {
+                "VOL_UP" -> {
+                    try {
+                        audioManager.adjustStreamVolume(
+                            android.media.AudioManager.STREAM_MUSIC,
+                            android.media.AudioManager.ADJUST_RAISE,
+                            android.media.AudioManager.FLAG_SHOW_UI
+                        )
+                    } catch (e: Exception) {
+                        Log.w("dropp", "VOL_UP adjustStreamVolume notice: ${e.message}")
+                    }
+                }
+                "VOL_DOWN" -> {
+                    try {
+                        audioManager.adjustStreamVolume(
+                            android.media.AudioManager.STREAM_MUSIC,
+                            android.media.AudioManager.ADJUST_LOWER,
+                            android.media.AudioManager.FLAG_SHOW_UI
+                        )
+                    } catch (e: Exception) {
+                        Log.w("dropp", "VOL_DOWN adjustStreamVolume notice: ${e.message}")
+                    }
+                }
+                "SET_RINGER" -> {
+                    val modeStr = (json.optString("mode").ifEmpty { json.optString("Mode") }).uppercase()
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                    val canSilence = nm?.isNotificationPolicyAccessGranted == true
+                    val targetMode = when (modeStr) {
+                        "SILENT" -> if (canSilence) android.media.AudioManager.RINGER_MODE_SILENT else android.media.AudioManager.RINGER_MODE_VIBRATE
+                        "VIBRATE" -> android.media.AudioManager.RINGER_MODE_VIBRATE
+                        else -> android.media.AudioManager.RINGER_MODE_NORMAL
+                    }
+                    try {
+                        audioManager.ringerMode = targetMode
+                    } catch (e: Exception) {
+                        Log.w("dropp", "SET_RINGER ($modeStr) notice: ${e.message}")
+                    }
+                }
+            }
+
+            val curVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val ringerModeStr = when (audioManager.ringerMode) {
+                android.media.AudioManager.RINGER_MODE_SILENT -> "SILENT"
+                android.media.AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
+                else -> "NORMAL"
+            }
+
+            val res = JSONObject().apply {
+                put("type", "DEVICE_AUDIO_STATUS")
+                put("Type", "DEVICE_AUDIO_STATUS")
+                put("volume", curVol)
+                put("maxVolume", maxVol)
+                put("ringerMode", ringerModeStr)
+            }
+            CommandTransferManager.sendCommand(context, res.toString())
+        } catch (e: Exception) {
+            Log.e("dropp", "handleDeviceAudioCommand error: ${e.message}", e)
         }
     }
 }

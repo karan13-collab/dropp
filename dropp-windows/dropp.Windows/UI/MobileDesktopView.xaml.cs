@@ -129,6 +129,13 @@ namespace dropp.Windows.UI
             return opts;
         }
 
+        private void DesktopOptions_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (DesktopResolutionCombo == null || DesktopCodecCombo == null || DesktopBitrateCombo == null || AudioForwardingCheckBox == null)
+                return;
+            MobileDesktopWindow.UpdateActiveOptions(ReadLaunchOptions());
+        }
+
         private void OnEngineStateChanged(MobileDesktopEngineState state)
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -138,20 +145,28 @@ namespace dropp.Windows.UI
                     ? $"Engine Ready (scrcpy {state.ScrcpyVersion})"
                     : "Engine: Setting up...";
 
-                bool hasBridge = state.WirelessBridgeConnected || !string.IsNullOrEmpty(state.ActiveSerial);
-                BridgeDot.Fill = state.WirelessBridgeConnected ? GreenBrush : (hasBridge ? AmberBrush : GrayBrush);
+                bool hasAdb = state.WirelessBridgeConnected || !string.IsNullOrEmpty(state.ActiveSerial);
+                bool hasWifiPeer = MobileDesktopService.Instance.IsWifiPeerConnected;
+
+                BridgeDot.Fill = state.WirelessBridgeConnected ? GreenBrush : (hasAdb || hasWifiPeer ? GreenBrush : GrayBrush);
                 BridgeBadgeText.Text = state.WirelessBridgeConnected
-                    ? $"Wireless Bridge ({state.ActiveSerial})"
+                    ? $"Pro Multi-Window ({state.ActiveSerial})"
                     : (!string.IsNullOrEmpty(state.ActiveSerial)
-                        ? $"USB Bridge ({state.ActiveSerial})"
-                        : "Wireless Bridge: Not Connected");
+                        ? $"Pro Multi-Window (USB {state.ActiveSerial})"
+                        : (hasWifiPeer
+                            ? "Standard Wi-Fi Mode (No Debugging)"
+                            : "Waiting for Phone on Wi-Fi"));
 
-                FreeformDot.Fill = state.FreeformEnabled ? GreenBrush : GrayBrush;
-                FreeformBadgeText.Text = state.FreeformEnabled
-                    ? "Freeform Windows Enabled"
-                    : "Freeform Windows: Pending";
+                FreeformDot.Fill = hasAdb ? GreenBrush : (hasWifiPeer ? AmberBrush : GrayBrush);
+                FreeformBadgeText.Text = hasAdb
+                    ? "Multi-Window Virtual Displays Ready"
+                    : (hasWifiPeer ? "Single-App Wi-Fi Stream Ready" : "Connect Phone via Dropp");
 
-                EngineStatusLine.Text = state.StatusMessage;
+                EngineStatusLine.Text = hasAdb
+                    ? state.StatusMessage
+                    : (hasWifiPeer
+                        ? "Ready over standard Wi-Fi (no USB Debugging needed). Connect ADB optionally for simultaneous multi-window virtual displays."
+                        : state.StatusMessage);
             });
         }
 
@@ -239,35 +254,14 @@ namespace dropp.Windows.UI
             }
         }
 
-        private async void LaunchDesktopButton_Click(object sender, RoutedEventArgs e)
+        private void LaunchDesktopButton_Click(object sender, RoutedEventArgs e)
         {
+            // Never require USB/Wireless Debugging to open Mobile Desktop — works out of the box over standard Dropp Wi-Fi!
             var opts = ReadLaunchOptions();
-            EngineProgressBar.Visibility = Visibility.Visible;
-            LaunchDesktopButton.IsEnabled = false;
-            try
-            {
-                bool ready = await Task.Run(async () =>
-                {
-                    if (!await MobileDesktopService.Instance.EnsureEngineInstalledAsync()) return false;
-                    string? serial = await MobileDesktopService.Instance.EnsureWirelessTransportAsync();
-                    return !string.IsNullOrEmpty(serial);
-                });
-
-                if (ready)
-                {
-                    MobileDesktopWindow.OpenOrFocus(opts);
-                    EngineStatusLine.Text = "Dropp Mobile Desktop opened — launch multiple floating Android apps from the Desktop Home or Apps bar.";
-                }
-                else
-                {
-                    EngineStatusLine.Text = "Connect your Android phone via USB once or pair via Wireless Debugging to launch Mobile Desktop.";
-                }
-            }
-            finally
-            {
-                EngineProgressBar.Visibility = Visibility.Collapsed;
-                LaunchDesktopButton.IsEnabled = true;
-            }
+            MobileDesktopWindow.OpenOrFocus(opts);
+            EngineStatusLine.Text = MobileDesktopService.Instance.IsAdbAvailable
+                ? "Dropp Mobile Desktop opened (Pro Multi-Window Mode active)."
+                : "Dropp Mobile Desktop opened in Standard Wi-Fi Mode (no debugging required).";
         }
 
         private async void MirrorPhoneButton_Click(object sender, RoutedEventArgs e)
@@ -277,12 +271,21 @@ namespace dropp.Windows.UI
             MirrorPhoneButton.IsEnabled = false;
             try
             {
-                var (ok, msg) = await Task.Run(() => MobileDesktopService.Instance.LaunchPhoneMirrorAsync(opts.TurnScreenOff, opts));
-                EngineStatusLine.Text = msg;
-                if (!ok)
+                if (MobileDesktopService.Instance.IsAdbAvailable)
                 {
-                    AppLogger.Log("MobileDesktopUI", $"LaunchPhoneMirror failed: {msg}");
+                    var (ok, msg) = await Task.Run(() => MobileDesktopService.Instance.LaunchPhoneMirrorAsync(opts.TurnScreenOff, opts));
+                    if (ok)
+                    {
+                        EngineStatusLine.Text = msg;
+                        return;
+                    }
                 }
+
+                // Debugging-free Wi-Fi fallback via MediaProjection (port 8769)
+                EngineStatusLine.Text = "Starting Wi-Fi phone mirror (no debugging required)...";
+                var screenInfo = new AndroidAppInfo { PackageName = "", AppName = "Phone Screen" };
+                AppStreamWindow.OpenOrFocus(DispatcherQueue, screenInfo);
+                await AppStreamService.Instance.StartFullScreenMirrorAsync();
             }
             finally
             {
@@ -326,15 +329,25 @@ namespace dropp.Windows.UI
         private async Task LaunchAppAsync(AndroidAppInfo app, AppWindowPreset preset)
         {
             var opts = ReadLaunchOptions();
-            DesktopAppsStatusText.Text = $"Launching {app.AppName} ({preset}) in virtual display...";
+            DesktopAppsStatusText.Text = $"Launching {app.AppName}...";
             EngineProgressBar.Visibility = Visibility.Visible;
             try
             {
-                var (ok, msg) = await Task.Run(() =>
-                    MobileDesktopService.Instance.LaunchSingleAppAsync(app.PackageName, app.AppName, preset, opts));
-                DesktopAppsStatusText.Text = ok
-                    ? $"Running {app.AppName} in standalone PC window"
-                    : $"Failed to launch {app.AppName}: {msg}";
+                if (MobileDesktopService.Instance.IsAdbAvailable)
+                {
+                    var (ok, msg) = await Task.Run(() =>
+                        MobileDesktopService.Instance.LaunchSingleAppAsync(app.PackageName, app.AppName, preset, opts));
+                    if (ok)
+                    {
+                        DesktopAppsStatusText.Text = $"Running {app.AppName} in standalone PC window";
+                        return;
+                    }
+                }
+
+                // Debugging-free Wi-Fi fallback via native MediaProjection AppStream (no ADB needed)
+                DesktopAppsStatusText.Text = $"Streaming {app.AppName} over Wi-Fi (no debugging required — confirm share prompt on phone if shown)...";
+                AppStreamWindow.OpenOrFocus(DispatcherQueue, app);
+                await AppStreamService.Instance.StartAppStreamAsync(app);
             }
             finally
             {

@@ -86,16 +86,17 @@
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Desktop Resolution &amp; DPI" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ComboBox x:Name="DesktopResolutionCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
-                            <ComboBoxItem Content="1920x1080 (200 DPI)" Tag="1920x1080/200"/>
-                            <ComboBoxItem Content="2560x1440 (240 DPI)" Tag="2560x1440/240"/>
-                            <ComboBoxItem Content="1366x768 (160 DPI)" Tag="1366x768/160"/>
+                        <ComboBox x:Name="DesktopResolutionCombo" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="DesktopOptions_Changed">
+                            <ComboBoxItem Content="1920x1080 Full HD (160 DPI)" Tag="1920x1080/160"/>
+                            <ComboBoxItem Content="2560x1440 2K QHD (200 DPI)" Tag="2560x1440/200"/>
+                            <ComboBoxItem Content="3840x2160 4K UHD (280 DPI)" Tag="3840x2160/280"/>
+                            <ComboBoxItem Content="1366x768 Compact (140 DPI)" Tag="1366x768/140"/>
                         </ComboBox>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Spacing="4">
                         <TextBlock Text="Video Codec" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ComboBox x:Name="DesktopCodecCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+                        <ComboBox x:Name="DesktopCodecCombo" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="DesktopOptions_Changed">
                             <ComboBoxItem Content="H.264" Tag="h264"/>
                             <ComboBoxItem Content="H.265 (HEVC)" Tag="h265"/>
                         </ComboBox>
@@ -103,10 +104,11 @@
 
                     <StackPanel Grid.Column="2" Spacing="4">
                         <TextBlock Text="Bitrate" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ComboBox x:Name="DesktopBitrateCombo" HorizontalAlignment="Stretch" SelectedIndex="1">
-                            <ComboBoxItem Content="8 Mbps" Tag="8"/>
-                            <ComboBoxItem Content="12 Mbps" Tag="12"/>
+                        <ComboBox x:Name="DesktopBitrateCombo" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="DesktopOptions_Changed">
                             <ComboBoxItem Content="16 Mbps" Tag="16"/>
+                            <ComboBoxItem Content="24 Mbps (Sharp)" Tag="24"/>
+                            <ComboBoxItem Content="32 Mbps (2K / 4K)" Tag="32"/>
+                            <ComboBoxItem Content="48 Mbps (Ultra 4K)" Tag="48"/>
                         </ComboBox>
                     </StackPanel>
 

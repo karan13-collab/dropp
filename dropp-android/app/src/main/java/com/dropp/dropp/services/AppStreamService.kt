@@ -535,10 +535,10 @@ class AppStreamService : Service() {
                 reusableBaos.reset()
                 if (rowPadding > 0) {
                     val cropped = Bitmap.createBitmap(bmp, 0, 0, w, h)
-                    cropped.compress(Bitmap.CompressFormat.JPEG, 60, reusableBaos)
+                    cropped.compress(Bitmap.CompressFormat.JPEG, 82, reusableBaos)
                     cropped.recycle()
                 } else {
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 60, reusableBaos)
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, reusableBaos)
                 }
                 val jpegBytes = reusableBaos.toByteArray()
                 lastFrameSentNs = nowNs

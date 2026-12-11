@@ -495,6 +495,10 @@ namespace dropp.Windows.Services
                 {
                     MobileDesktopService.Instance.HandleNotificationsListResponse(json);
                 }
+                else if (type == "DEVICE_AUDIO_STATUS")
+                {
+                    MobileDesktopService.Instance.HandleDeviceAudioStatus(json);
+                }
                 else if (type == "APP_STREAM_STATUS")
                 {
                     AppStreamService.Instance.HandleStreamStatus(json);

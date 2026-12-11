@@ -46,13 +46,28 @@ namespace dropp.Windows.UI
         private Point _downPoint;
         private DateTime _downUtc;
 
-        public static void OpenOrFocus(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, AndroidAppInfo app)
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        public static void OpenOrFocus(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, AndroidAppInfo app, IntPtr ownerHwnd = default)
         {
             dispatcher.TryEnqueue(() =>
             {
                 if (_current == null || _current._isClosed)
                 {
                     _current = new AppStreamWindow();
+                }
+                if (ownerHwnd != IntPtr.Zero)
+                {
+                    try
+                    {
+                        IntPtr selfHwnd = WinRT.Interop.WindowNative.GetWindowHandle(_current);
+                        if (selfHwnd != IntPtr.Zero)
+                        {
+                            SetWindowLongPtr64(selfHwnd, -8, ownerHwnd);
+                        }
+                    }
+                    catch { }
                 }
                 _current.PrepareForApp(app);
                 _current.Activate();

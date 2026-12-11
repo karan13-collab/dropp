@@ -27,7 +27,7 @@ namespace dropp.Windows.Services
         public int Height { get; set; } = 1080;
         public int Dpi { get; set; } = 200;
         public string VideoCodec { get; set; } = "h264"; // "h264" or "h265"
-        public int BitrateMbps { get; set; } = 12;       // 8, 12, 16
+        public int BitrateMbps { get; set; } = 24;       // 16, 24, 32 (razor-sharp desktop text)
         public bool AudioEnabled { get; set; } = true;
         public bool StayAwake { get; set; } = true;
         public bool TurnScreenOff { get; set; } = false;
@@ -70,6 +70,7 @@ namespace dropp.Windows.Services
         public string TargetSerial { get; set; } = "";
         public int VirtualDisplayId { get; set; } = -1;
         public IntPtr WindowHandle { get; set; } = IntPtr.Zero;
+        public bool IsEmbeddedChild { get; set; } = false;
         public DateTime StartedAt { get; set; } = DateTime.UtcNow;
         internal Process? Process { get; set; }
 
@@ -137,24 +138,65 @@ namespace dropp.Windows.Services
         public event Action<List<AndroidAppInfo>>? AppsCatalogUpdated;
         public event Action<DesktopDeviceStatus>? DeviceStatusUpdated;
         public event Action<IReadOnlyList<DesktopNotificationItem>>? NotificationsChanged;
+        public event Action<int, int, string>? AudioStatusUpdated;
 
-        #region Win32 Window Helpers (Floating Window Ownership, Focus, Tile)
+        public bool IsAdbAvailable => State.WirelessBridgeConnected || !string.IsNullOrEmpty(State.ActiveSerial);
+        public bool IsWifiPeerConnected => !string.IsNullOrEmpty(CommandReceiverService.TargetAndroidIp);
 
+        #region Win32 Window Helpers (Embedded Child Reparenting, Focus, Tile)
+
+        private const int GWL_STYLE = -16;
+        private const int GWL_EXSTYLE = -20;
         private const int GWLP_HWNDPARENT = -8;
+
+        private const long WS_POPUP = 0x80000000L;
+        private const long WS_CHILD = 0x40000000L;
+        private const long WS_VISIBLE = 0x10000000L;
+        private const long WS_CLIPSIBLINGS = 0x04000000L;
+        private const long WS_BORDER = 0x00800000L;
+        private const long WS_DLGFRAME = 0x00400000L;
+        private const long WS_CAPTION = 0x00C00000L;
+        private const long WS_THICKFRAME = 0x00040000L;
+        private const long WS_SYSMENU = 0x00080000L;
+        private const long WS_MINIMIZEBOX = 0x00020000L;
+        private const long WS_MAXIMIZEBOX = 0x00010000L;
+        private const long WS_EX_APPWINDOW = 0x00040000L;
+        private const long WS_EX_WINDOWEDGE = 0x00000100L;
+        private const long WS_EX_CLIENTEDGE = 0x00000200L;
+
+        private const int SW_HIDE = 0;
         private const int SW_SHOW = 5;
         private const int SW_MINIMIZE = 6;
         private const int SW_RESTORE = 9;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_FRAMECHANGED = 0x0020;
         private const uint SWP_SHOWWINDOW = 0x0040;
+
+        private static readonly IntPtr HWND_TOP = IntPtr.Zero;
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
         private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowEx(IntPtr hWndParent, IntPtr hWndChildAfter, string? lpszClass, string? lpszWindow);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
 
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -597,64 +639,83 @@ namespace dropp.Windows.Services
         public async Task<bool> SendBackToActiveSessionAsync(string? sessionId = null)
         {
             string? adb = ResolveAdbPath();
-            if (string.IsNullOrEmpty(adb)) return false;
-
             MobileDesktopSession? target = ResolveTargetSession(sessionId);
-            string? serial = target?.TargetSerial ?? await GetActiveSerialAsync().ConfigureAwait(false);
-            if (string.IsNullOrEmpty(serial)) return false;
+            string? serial = target?.TargetSerial ?? State.ActiveSerial;
+            if (!string.IsNullOrEmpty(adb) && !string.IsNullOrEmpty(serial))
+            {
+                string cmd = (target != null && target.VirtualDisplayId > 0)
+                    ? $"-s {serial} shell input -d {target.VirtualDisplayId} keyevent KEYCODE_BACK"
+                    : $"-s {serial} shell input keyevent KEYCODE_BACK";
 
-            string cmd = (target != null && target.VirtualDisplayId > 0)
-                ? $"-s {serial} shell input -d {target.VirtualDisplayId} keyevent KEYCODE_BACK"
-                : $"-s {serial} shell input keyevent KEYCODE_BACK";
+                var (code, _, _) = await RunProcessCaptureAsync(adb, cmd, 4000).ConfigureAwait(false);
+                if (code == 0) return true;
+            }
 
-            var (code, _, _) = await RunProcessCaptureAsync(adb, cmd, 4000).ConfigureAwait(false);
-            return code == 0;
+            // Debugging-free Wi-Fi fallback via DroppAccessibilityService (port 8767)
+            await AppStreamService.Instance.SendNavActionAsync("BACK").ConfigureAwait(false);
+            return true;
         }
 
         public async Task<bool> SendRecentsToActiveSessionAsync(string? sessionId = null)
         {
             string? adb = ResolveAdbPath();
-            if (string.IsNullOrEmpty(adb)) return false;
-
             MobileDesktopSession? target = ResolveTargetSession(sessionId);
-            string? serial = target?.TargetSerial ?? await GetActiveSerialAsync().ConfigureAwait(false);
-            if (string.IsNullOrEmpty(serial)) return false;
+            string? serial = target?.TargetSerial ?? State.ActiveSerial;
+            if (!string.IsNullOrEmpty(adb) && !string.IsNullOrEmpty(serial))
+            {
+                string cmd = (target != null && target.VirtualDisplayId > 0)
+                    ? $"-s {serial} shell input -d {target.VirtualDisplayId} keyevent KEYCODE_APP_SWITCH"
+                    : $"-s {serial} shell input keyevent KEYCODE_APP_SWITCH";
 
-            string cmd = (target != null && target.VirtualDisplayId > 0)
-                ? $"-s {serial} shell input -d {target.VirtualDisplayId} keyevent KEYCODE_APP_SWITCH"
-                : $"-s {serial} shell input keyevent KEYCODE_APP_SWITCH";
+                var (code, _, _) = await RunProcessCaptureAsync(adb, cmd, 4000).ConfigureAwait(false);
+                if (code == 0) return true;
+            }
 
-            var (code, _, _) = await RunProcessCaptureAsync(adb, cmd, 4000).ConfigureAwait(false);
-            return code == 0;
+            await AppStreamService.Instance.SendNavActionAsync("RECENTS").ConfigureAwait(false);
+            return true;
         }
 
         public async Task<(int Current, int Max)> GetMediaVolumeAsync()
         {
             string? adb = ResolveAdbPath();
-            string? serial = await GetActiveSerialAsync().ConfigureAwait(false);
-            if (string.IsNullOrEmpty(adb) || string.IsNullOrEmpty(serial))
-                return (CurrentVolume, MaxVolume);
-
-            var (_, stdout, _) = await RunProcessCaptureAsync(adb, $"-s {serial} shell cmd media_session volume --stream 3 --get", 4000).ConfigureAwait(false);
-            var m = Regex.Match(stdout, @"volume is\s+(\d+)\s+in range\s+\[\d+\.\.(\d+)\]");
-            if (m.Success && int.TryParse(m.Groups[1].Value, out int cur) && int.TryParse(m.Groups[2].Value, out int max))
+            string? serial = State.ActiveSerial;
+            if (!string.IsNullOrEmpty(adb) && !string.IsNullOrEmpty(serial))
             {
-                CurrentVolume = cur;
-                MaxVolume = max;
+                var (code, stdout, _) = await RunProcessCaptureAsync(adb, $"-s {serial} shell cmd media_session volume --stream 3 --get", 4000).ConfigureAwait(false);
+                if (code == 0)
+                {
+                    var m = Regex.Match(stdout, @"volume is\s+(\d+)\s+in range\s+\[\d+\.\.(\d+)\]");
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out int cur) && int.TryParse(m.Groups[2].Value, out int max))
+                    {
+                        CurrentVolume = cur;
+                        MaxVolume = max;
+                        return (CurrentVolume, MaxVolume);
+                    }
+                }
             }
+
+            // Debugging-free Wi-Fi fallback over encrypted port 8767
+            await SendDeviceAudioCommandOverWifiAsync("GET").ConfigureAwait(false);
             return (CurrentVolume, MaxVolume);
         }
 
         public async Task<(int Current, int Max)> AdjustVolumeAsync(bool increase)
         {
             string? adb = ResolveAdbPath();
-            string? serial = await GetActiveSerialAsync().ConfigureAwait(false);
-            if (string.IsNullOrEmpty(adb) || string.IsNullOrEmpty(serial))
-                return (CurrentVolume, MaxVolume);
+            string? serial = State.ActiveSerial;
+            if (!string.IsNullOrEmpty(adb) && !string.IsNullOrEmpty(serial))
+            {
+                string keycode = increase ? "KEYCODE_VOLUME_UP" : "KEYCODE_VOLUME_DOWN";
+                var (code, _, _) = await RunProcessCaptureAsync(adb, $"-s {serial} shell input keyevent {keycode}", 4000).ConfigureAwait(false);
+                if (code == 0)
+                {
+                    return await GetMediaVolumeAsync().ConfigureAwait(false);
+                }
+            }
 
-            string keycode = increase ? "KEYCODE_VOLUME_UP" : "KEYCODE_VOLUME_DOWN";
-            await RunProcessCaptureAsync(adb, $"-s {serial} shell input keyevent {keycode}", 4000).ConfigureAwait(false);
-            return await GetMediaVolumeAsync().ConfigureAwait(false);
+            // Debugging-free Wi-Fi fallback over encrypted port 8767
+            await SendDeviceAudioCommandOverWifiAsync(increase ? "VOL_UP" : "VOL_DOWN").ConfigureAwait(false);
+            return (CurrentVolume, MaxVolume);
         }
 
         public async Task<string> SetRingerModeAsync(string mode)
@@ -667,21 +728,57 @@ namespace dropp.Windows.Services
             };
 
             string? adb = ResolveAdbPath();
-            string? serial = await GetActiveSerialAsync().ConfigureAwait(false);
-            if (string.IsNullOrEmpty(adb) || string.IsNullOrEmpty(serial))
-                return CurrentRingerMode;
+            string? serial = State.ActiveSerial;
+            if (!string.IsNullOrEmpty(adb) && !string.IsNullOrEmpty(serial))
+            {
+                var (code, _, _) = await RunProcessCaptureAsync(adb, $"-s {serial} shell cmd audio set-ringer-mode {normalized}", 4000).ConfigureAwait(false);
+                if (code == 0)
+                {
+                    CurrentRingerMode = normalized;
+                    AppLogger.Log("MobileDesktop", $"Ringer mode set to {normalized} via ADB.");
+                    AudioStatusUpdated?.Invoke(CurrentVolume, MaxVolume, CurrentRingerMode);
+                    return CurrentRingerMode;
+                }
+            }
 
-            var (code, _, stderr) = await RunProcessCaptureAsync(adb, $"-s {serial} shell cmd audio set-ringer-mode {normalized}", 4000).ConfigureAwait(false);
-            if (code == 0)
-            {
-                CurrentRingerMode = normalized;
-                AppLogger.Log("MobileDesktop", $"Ringer mode set to {normalized} via ADB.");
-            }
-            else
-            {
-                AppLogger.Log("MobileDesktop", $"set-ringer-mode {normalized} failed: {stderr}");
-            }
+            // Debugging-free Wi-Fi fallback over encrypted port 8767
+            CurrentRingerMode = normalized;
+            await SendDeviceAudioCommandOverWifiAsync("SET_RINGER", normalized).ConfigureAwait(false);
             return CurrentRingerMode;
+        }
+
+        public async Task<bool> SendDeviceAudioCommandOverWifiAsync(string action, string? mode = null)
+        {
+            var payload = new JsonObject
+            {
+                ["type"] = "DEVICE_AUDIO_CMD",
+                ["Type"] = "DEVICE_AUDIO_CMD",
+                ["action"] = action
+            };
+            if (!string.IsNullOrEmpty(mode))
+            {
+                payload["mode"] = mode;
+            }
+            return await CommandReceiverService.SendCommandAsync(payload.ToJsonString()).ConfigureAwait(false);
+        }
+
+        public void HandleDeviceAudioStatus(JsonNode json)
+        {
+            try
+            {
+                int vol = json["volume"]?.GetValue<int>() ?? CurrentVolume;
+                int max = json["maxVolume"]?.GetValue<int>() ?? MaxVolume;
+                string ringer = json["ringerMode"]?.ToString()?.ToUpperInvariant() ?? CurrentRingerMode;
+
+                CurrentVolume = vol;
+                MaxVolume = max > 0 ? max : 15;
+                CurrentRingerMode = ringer;
+                AudioStatusUpdated?.Invoke(CurrentVolume, MaxVolume, CurrentRingerMode);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log("MobileDesktop", $"HandleDeviceAudioStatus error: {ex.Message}");
+            }
         }
 
         public async Task<string> CycleRingerModeAsync()
@@ -720,9 +817,10 @@ namespace dropp.Windows.Services
         public async Task<(bool Success, string Message)> LaunchSingleAppAsync(
             string packageName,
             string appName,
-            AppWindowPreset preset = AppWindowPreset.Portrait,
+            AppWindowPreset preset = AppWindowPreset.Landscape,
             DesktopLaunchOptions? options = null,
             IntPtr ownerHwnd = default,
+            bool embedInsideParent = false,
             int? windowX = null,
             int? windowY = null,
             int? windowWidth = null,
@@ -732,7 +830,7 @@ namespace dropp.Windows.Services
             if (string.IsNullOrWhiteSpace(packageName))
                 return (false, "Package name is required.");
 
-            // If this app is already open as a floating window, just focus & restore it!
+            // If this app is already open, just focus & restore it!
             MobileDesktopSession? existing;
             lock (_sessionsLock)
             {
@@ -753,14 +851,27 @@ namespace dropp.Windows.Services
                 return (false, "No Android ADB device available. Connect USB once or pair via Wireless Debugging.");
 
             options ??= new DesktopLaunchOptions();
-            // Use authentic Android standard-density virtual displays so fonts & camera viewfinders NEVER clip or distort:
-            // - Portrait (Phone Mode): 1080x2280 @ 480 DPI (exact 3.0x xxhdpi phone proportions, no --flex-display so resizing scales cleanly)
-            // - Landscape (Desktop/Tablet Mode): 1600x960 @ 240 DPI (exact 1.5x hdpi tablet layout, no --flex-display so resizing scales cleanly)
-            string displaySpec = preset == AppWindowPreset.Landscape ? "1600x960/240" : "1080x2280/480";
-            int winW = windowWidth ?? (preset == AppWindowPreset.Landscape ? 980 : 420);
-            int winH = windowHeight ?? (preset == AppWindowPreset.Landscape ? 600 : 820);
+            // Strictly honor the user's selected Desktop Resolution & DPI (Full HD 1920x1080, 2K 2560x1440, 4K 3840x2160)
+            int dispW = preset == AppWindowPreset.Landscape
+                ? Math.Clamp((options.Width / 8) * 8, 1280, 3840)
+                : 1080;
+            int dispH = preset == AppWindowPreset.Landscape
+                ? Math.Clamp((options.Height / 8) * 8, 720, 2160)
+                : 2280;
+            int dispDpi = preset == AppWindowPreset.Landscape
+                ? Math.Clamp(options.Dpi, 120, 360)
+                : 480;
+            string displaySpec = $"{dispW}x{dispH}/{dispDpi}";
+
+            int winW = windowWidth ?? (preset == AppWindowPreset.Landscape ? 1120 : 420);
+            int winH = windowHeight ?? (preset == AppWindowPreset.Landscape ? 680 : 820);
             string safeTitle = $"Dropp - {appName}".Replace("\"", "'");
             int port = AllocateScrcpyPort();
+            int bitrate = Math.Clamp(options.BitrateMbps, 8, 60);
+            // For 4K (3840x2160), default to H.265 if user left H.264 or keep user's choice when supported; H.265 handles 4K60 cleanly
+            string codec = options.VideoCodec.Equals("h265", StringComparison.OrdinalIgnoreCase) || dispW >= 3840
+                ? "h265"
+                : "h264";
 
             var sb = new StringBuilder();
             sb.Append($"-s {serial} ");
@@ -769,12 +880,20 @@ namespace dropp.Windows.Services
             sb.Append($"--start-app={packageName} ");
             sb.Append("--no-vd-system-decorations ");
             sb.Append("--display-ime-policy=hide ");
-            sb.Append($"--video-bit-rate={Math.Clamp(options.BitrateMbps, 4, 32)}M ");
+            sb.Append($"--video-bit-rate={bitrate}M ");
             sb.Append("--max-fps=60 ");
-            sb.Append($"--video-codec={(options.VideoCodec.Equals("h265", StringComparison.OrdinalIgnoreCase) ? "h265" : "h264")} ");
+            sb.Append($"--video-codec={codec} ");
             sb.Append($"--window-title=\"{safeTitle}\" ");
-            if (windowX.HasValue) sb.Append($"--window-x={windowX.Value} ");
-            if (windowY.HasValue) sb.Append($"--window-y={windowY.Value} ");
+            if (embedInsideParent)
+            {
+                // Pure borderless video surface hosted inside our custom modern WinUI 3 Fluent window frame (no Win7 chrome!)
+                sb.Append("--window-borderless ");
+            }
+            else
+            {
+                if (windowX.HasValue) sb.Append($"--window-x={windowX.Value} ");
+                if (windowY.HasValue) sb.Append($"--window-y={windowY.Value} ");
+            }
             sb.Append($"--window-width={winW} ");
             sb.Append($"--window-height={winH} ");
             if (!options.AudioEnabled) sb.Append("--no-audio ");
@@ -789,6 +908,11 @@ namespace dropp.Windows.Services
                 serial: serial,
                 args: sb.ToString().Trim(),
                 ownerHwnd: ownerHwnd,
+                embedInsideParent: embedInsideParent,
+                embedX: windowX ?? 48,
+                embedY: windowY ?? 28,
+                embedWidth: winW,
+                embedHeight: winH,
                 ct: ct).ConfigureAwait(false);
         }
 
@@ -827,6 +951,11 @@ namespace dropp.Windows.Services
                 serial: serial,
                 args: sb.ToString().Trim(),
                 ownerHwnd: IntPtr.Zero,
+                embedInsideParent: false,
+                embedX: 0,
+                embedY: 0,
+                embedWidth: 0,
+                embedHeight: 0,
                 ct: ct).ConfigureAwait(false);
         }
 
@@ -844,6 +973,11 @@ namespace dropp.Windows.Services
             string serial,
             string args,
             IntPtr ownerHwnd,
+            bool embedInsideParent,
+            int embedX,
+            int embedY,
+            int embedWidth,
+            int embedHeight,
             CancellationToken ct)
         {
             string? scrcpy = ResolveScrcpyPath();
@@ -895,6 +1029,10 @@ namespace dropp.Windows.Services
                         {
                             session.VirtualDisplayId = dispId;
                             NotifySessionsChanged();
+                            if (preset == AppWindowPreset.Landscape)
+                            {
+                                _ = Task.Run(() => ApplyTabletDisplayOptimizationsAsync(serial, dispId));
+                            }
                         }
                     }
                 }
@@ -965,11 +1103,16 @@ namespace dropp.Windows.Services
                         if (proc.MainWindowHandle != IntPtr.Zero)
                         {
                             session.WindowHandle = proc.MainWindowHandle;
-                            if (ownerHwnd != IntPtr.Zero)
+                            if (embedInsideParent && ownerHwnd != IntPtr.Zero)
+                            {
+                                EmbedWindowInsideParent(session.WindowHandle, ownerHwnd, embedX, embedY, embedWidth, embedHeight);
+                                session.IsEmbeddedChild = true;
+                            }
+                            else if (ownerHwnd != IntPtr.Zero)
                             {
                                 SetWindowLongPtr64(session.WindowHandle, GWLP_HWNDPARENT, ownerHwnd);
+                                SetForegroundWindow(session.WindowHandle);
                             }
-                            SetForegroundWindow(session.WindowHandle);
                             break;
                         }
                     }
@@ -986,7 +1129,15 @@ namespace dropp.Windows.Services
                     string err;
                     lock (stderrBuffer) { err = stderrBuffer.ToString(); }
                     string errMsg = string.IsNullOrWhiteSpace(err) ? "scrcpy exited unexpectedly." : err.Trim();
-                    NotifyStateChanged($"Launch failed: {errMsg}");
+                    if (errMsg.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                        errMsg.Contains("offline", StringComparison.OrdinalIgnoreCase) ||
+                        errMsg.Contains("unauthorized", StringComparison.OrdinalIgnoreCase) ||
+                        errMsg.Contains("no devices", StringComparison.OrdinalIgnoreCase))
+                    {
+                        State.WirelessBridgeConnected = false;
+                        State.ActiveSerial = "";
+                    }
+                    NotifyStateChanged($"Switching to Standard Wi-Fi Mode ({errMsg})");
                     try { proc.Dispose(); } catch { }
                     return (false, errMsg);
                 }
@@ -997,6 +1148,120 @@ namespace dropp.Windows.Services
             finally
             {
                 _scrcpyLaunchLock.Release();
+            }
+        }
+
+        private async Task ApplyTabletDisplayOptimizationsAsync(string serial, int displayId)
+        {
+            string? adb = ResolveAdbPath();
+            if (string.IsNullOrEmpty(adb) || string.IsNullOrWhiteSpace(serial) || displayId <= 0) return;
+
+            // Lock virtual display to tablet landscape orientation and ignore portrait-only orientation locks
+            // so apps render in tablet/desktop mode (or clean tablet letterboxing for portrait-only apps)
+            await RunProcessCaptureAsync(adb, $"-s {serial} shell wm set-ignore-orientation-request -d {displayId} true", 4000).ConfigureAwait(false);
+            await RunProcessCaptureAsync(adb, $"-s {serial} shell wm user-rotation -d {displayId} lock 0", 4000).ConfigureAwait(false);
+            AppLogger.Log("MobileDesktop", $"Applied tablet orientation optimization to virtual display #{displayId}.");
+        }
+
+        private static void EmbedWindowInsideParent(IntPtr childHwnd, IntPtr parentHwnd, int x, int y, int width, int height)
+        {
+            try
+            {
+                // Ensure existing XAML bridge child HWND(s) have WS_CLIPSIBLINGS so they never paint over embedded app video
+                IntPtr sibling = IntPtr.Zero;
+                while ((sibling = FindWindowEx(parentHwnd, sibling, null, null)) != IntPtr.Zero)
+                {
+                    if (sibling == childHwnd) continue;
+                    long sibStyle = GetWindowLongPtr64(sibling, GWL_STYLE).ToInt64();
+                    if ((sibStyle & WS_CLIPSIBLINGS) == 0)
+                    {
+                        SetWindowLongPtr64(sibling, GWL_STYLE, new IntPtr(sibStyle | WS_CLIPSIBLINGS));
+                    }
+                }
+
+                // Strip ALL legacy Win32/Win7 chrome (caption, borders, thickframe, sysmenu) — render pure frameless video
+                // inside our modern WinUI 3 Fluent window frame!
+                long style = GetWindowLongPtr64(childHwnd, GWL_STYLE).ToInt64();
+                style &= ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+                style |= WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
+                SetWindowLongPtr64(childHwnd, GWL_STYLE, new IntPtr(style));
+
+                long exStyle = GetWindowLongPtr64(childHwnd, GWL_EXSTYLE).ToInt64();
+                exStyle &= ~(WS_EX_APPWINDOW | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE);
+                SetWindowLongPtr64(childHwnd, GWL_EXSTYLE, new IntPtr(exStyle));
+
+                SetParent(childHwnd, parentHwnd);
+                SetWindowPos(childHwnd, HWND_TOP, x, y, width, height, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                BringWindowToTop(childHwnd);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log("MobileDesktop", $"EmbedWindowInsideParent error: {ex.Message}");
+            }
+        }
+
+        public void RepositionEmbeddedWindow(string sessionId, int x, int y, int width, int height, bool bringToTop = false)
+        {
+            MobileDesktopSession? target;
+            lock (_sessionsLock)
+            {
+                target = _activeSessions.FirstOrDefault(s => s.Id == sessionId);
+                if (target != null && bringToTop) _activeFocusedSessionId = target.Id;
+            }
+            if (target == null) return;
+
+            IntPtr hwnd = ResolveSessionHwnd(target);
+            if (hwnd == IntPtr.Zero) return;
+
+            uint flags = SWP_SHOWWINDOW | (bringToTop ? 0 : (SWP_NOZORDER | SWP_NOACTIVATE));
+            SetWindowPos(hwnd, HWND_TOP, x, y, Math.Max(200, width), Math.Max(150, height), flags);
+            if (bringToTop)
+            {
+                BringWindowToTop(hwnd);
+            }
+        }
+
+        public void SetSessionVisible(string sessionId, bool visible)
+        {
+            MobileDesktopSession? target;
+            lock (_sessionsLock)
+            {
+                target = _activeSessions.FirstOrDefault(s => s.Id == sessionId);
+            }
+            if (target == null) return;
+
+            IntPtr hwnd = ResolveSessionHwnd(target);
+            if (hwnd == IntPtr.Zero) return;
+            ShowWindow(hwnd, visible ? SW_SHOW : SW_HIDE);
+            if (visible)
+            {
+                SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                BringWindowToTop(hwnd);
+            }
+        }
+
+        public void SetEmbeddedWindowsVisible(bool visible)
+        {
+            List<MobileDesktopSession> snapshot;
+            lock (_sessionsLock)
+            {
+                snapshot = _activeSessions.Where(s => s.IsEmbeddedChild).ToList();
+            }
+
+            foreach (var s in snapshot)
+            {
+                IntPtr hwnd = ResolveSessionHwnd(s);
+                if (hwnd == IntPtr.Zero) continue;
+                if (visible)
+                {
+                    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+                    else ShowWindow(hwnd, SW_SHOW);
+                    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                else
+                {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
             }
         }
 
@@ -1015,6 +1280,8 @@ namespace dropp.Windows.Services
             {
                 if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
                 else ShowWindow(hwnd, SW_SHOW);
+                SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                BringWindowToTop(hwnd);
                 SetForegroundWindow(hwnd);
             }
         }
@@ -1026,7 +1293,10 @@ namespace dropp.Windows.Services
             foreach (var s in snapshot)
             {
                 IntPtr hwnd = ResolveSessionHwnd(s);
-                if (hwnd != IntPtr.Zero) ShowWindow(hwnd, SW_MINIMIZE);
+                if (hwnd != IntPtr.Zero)
+                {
+                    ShowWindow(hwnd, s.IsEmbeddedChild ? SW_HIDE : SW_MINIMIZE);
+                }
             }
         }
 
